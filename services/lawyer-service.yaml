@@ -1,0 +1,98 @@
+# ═══════════════════════════════════════════════════════════
+#  lawyer-service - Deployment + Service
+# ═══════════════════════════════════════════════════════════
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lawyer-service
+  namespace: juribook
+  labels:
+    app: lawyer-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: lawyer-service
+  template:
+    metadata:
+      labels:
+        app: lawyer-service
+    spec:
+      initContainers:
+        - name: wait-for-postgres-lawyer
+          image: busybox:1.37
+          command: ["sh", "-c", "until nc -z postgres-lawyer 5432; do echo waiting for postgres-lawyer:5432; sleep 2; done"]
+        - name: wait-for-auth-service
+          image: busybox:1.37
+          command: ["sh", "-c", "until wget -q -O- http://auth-service:8081/actuator/health | grep -q UP; do echo waiting for auth-service; sleep 3; done"]
+      containers:
+        - name: lawyer-service
+          image: docker-lawyer-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8082
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: "jdbc:postgresql://postgres-lawyer:5432/lawyerdb"
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_USER
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_PASSWORD
+            - name: SPRING_KAFKA_BOOTSTRAP_SERVERS
+              valueFrom:
+                configMapKeyRef:
+                  name: juribook-common-config
+                  key: SPRING_KAFKA_BOOTSTRAP_SERVERS
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: jwt-secret
+                  key: JWT_SECRET
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8082
+            periodSeconds: 10
+            failureThreshold: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8082
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8082
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 150m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lawyer-service
+  namespace: juribook
+spec:
+  selector:
+    app: lawyer-service
+  ports:
+    - port: 8082
+      targetPort: 8082
+  type: ClusterIP

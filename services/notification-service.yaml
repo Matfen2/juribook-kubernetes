@@ -1,0 +1,127 @@
+# ═══════════════════════════════════════════════════════════
+#  notification-service - Deployment + Service
+# ═══════════════════════════════════════════════════════════
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-service
+  namespace: juribook
+  labels:
+    app: notification-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notification-service
+  template:
+    metadata:
+      labels:
+        app: notification-service
+    spec:
+      initContainers:
+        - name: wait-for-postgres-notification
+          image: busybox:1.37
+          command: ["sh", "-c", "until nc -z postgres-notification 5432; do echo waiting for postgres-notification:5432; sleep 2; done"]
+        - name: wait-for-mailhog
+          image: busybox:1.37
+          command: ["sh", "-c", "until nc -z mailhog 1025; do echo waiting for mailhog:1025; sleep 2; done"]
+        - name: wait-for-auth-service
+          image: busybox:1.37
+          command: ["sh", "-c", "until wget -q -O- http://auth-service:8081/actuator/health | grep -q UP; do echo waiting for auth-service; sleep 3; done"]
+        - name: wait-for-lawyer-service
+          image: busybox:1.37
+          command: ["sh", "-c", "until wget -q -O- http://lawyer-service:8082/actuator/health | grep -q UP; do echo waiting for lawyer-service; sleep 3; done"]
+        - name: wait-for-booking-service
+          image: busybox:1.37
+          command: ["sh", "-c", "until wget -q -O- http://booking-service:8083/actuator/health | grep -q UP; do echo waiting for booking-service; sleep 3; done"]
+      containers:
+        - name: notification-service
+          image: docker-notification-service:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8084
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: "jdbc:postgresql://postgres-notification:5432/notificationdb"
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_USER
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_PASSWORD
+            - name: SPRING_KAFKA_BOOTSTRAP_SERVERS
+              valueFrom:
+                configMapKeyRef:
+                  name: juribook-common-config
+                  key: SPRING_KAFKA_BOOTSTRAP_SERVERS
+            - name: MAIL_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: juribook-common-config
+                  key: MAIL_HOST
+            - name: MAIL_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: juribook-common-config
+                  key: MAIL_PORT
+            - name: BOOKING_SERVICE_BASE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: juribook-common-config
+                  key: BOOKING_SERVICE_BASE_URL
+            - name: LAWYER_SERVICE_BASE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: juribook-common-config
+                  key: LAWYER_SERVICE_BASE_URL
+            - name: AUTH_SERVICE_BASE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: juribook-common-config
+                  key: AUTH_SERVICE_BASE_URL
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8084
+            periodSeconds: 10
+            failureThreshold: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8084
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8084
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 150m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification-service
+  namespace: juribook
+spec:
+  selector:
+    app: notification-service
+  ports:
+    - port: 8084
+      targetPort: 8084
+  type: ClusterIP
