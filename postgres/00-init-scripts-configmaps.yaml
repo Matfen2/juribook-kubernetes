@@ -1,0 +1,65 @@
+# ═══════════════════════════════════════════════════════════
+#  Scripts d'init SQL des 5 bases, montés dans
+#  /docker-entrypoint-initdb.d au démarrage de chaque pod
+#  Postgres (même mécanisme que le volume bind-mount du
+#  docker-compose.yml local).
+# ═══════════════════════════════════════════════════════════
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: init-authdb-sql
+  namespace: juribook
+data:
+  init.sql: |
+    -- Init authdb (auth-service)
+    -- Flyway gère les migrations de schéma.
+    -- Ce script crée uniquement les extensions nécessaires.
+    CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+    CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: init-lawyerdb-sql
+  namespace: juribook
+data:
+  init.sql: |
+    -- Init lawyerdb (lawyer-service)
+    CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+    CREATE EXTENSION IF NOT EXISTS "unaccent";
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: init-bookingdb-sql
+  namespace: juribook
+data:
+  init.sql: |
+    -- Init bookingdb (booking-service)
+    CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: init-notificationdb-sql
+  namespace: juribook
+data:
+  init.sql: |
+    -- Init notificationdb (notification-service)
+    CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: init-auditdb-sql
+  namespace: juribook
+data:
+  init.sql: |
+    -- Init auditdb (audit-service)
+    -- Table append-only : aucune UPDATE ni DELETE autorisée.
+    -- La contrainte est portée par l'application, pas par PostgreSQL.
+    CREATE EXTENSION IF NOT EXISTS "uuid-ossp";

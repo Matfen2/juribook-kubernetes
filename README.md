@@ -48,7 +48,7 @@ minikube image load docker-auth-service:latest
 kind load docker-image docker-auth-service:latest
 ```
 
-**Cluster distant (cloud managé — GKE/EKS/AKS) :**
+**Cluster distant (cloud managé, GKE/EKS/AKS) :**
 Il faut pousser vers un registre et adapter le champ `image:` dans chaque `services/*.yaml` :
 ```bash
 docker tag docker-auth-service:latest ghcr.io/matfen2/juribook-auth-service:latest

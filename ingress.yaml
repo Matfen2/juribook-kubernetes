@@ -1,0 +1,50 @@
+# ═══════════════════════════════════════════════════════════
+#  Ingress — point d'entrée public unique du cluster.
+#
+#  Seul api-gateway est exposé (cf. archi : "Point d'entrée
+#  unique - routage + authentification centralisée"). Les 5
+#  microservices backend restent en ClusterIP, injoignables
+#  depuis l'extérieur du cluster — exactement le même principe
+#  que ton docker-compose où seul 8080 avait vocation à être
+#  le point d'entrée métier.
+#
+#  ⚠️ Suppose un Ingress Controller déjà installé sur le cluster
+#  (ex: ingress-nginx). Sur Minikube :
+#    minikube addons enable ingress
+#  Adapte le "host" ci-dessous à ton nom de domaine réel, ou
+#  utilise un host de test avec /etc/hosts en local
+#  (ex: juribook.local → 127.0.0.1).
+# ═══════════════════════════════════════════════════════════
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: juribook-ingress
+  namespace: juribook
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: juribook.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  number: 8080
+
+    # Optionnel, dev uniquement : accès direct à l'UI MailHog
+    # sans passer par kubectl port-forward. À retirer en prod.
+    - host: mailhog.juribook.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: mailhog
+                port:
+                  number: 8025

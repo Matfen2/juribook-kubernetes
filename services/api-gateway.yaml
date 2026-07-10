@@ -1,0 +1,120 @@
+# ═══════════════════════════════════════════════════════════
+#  api-gateway - Deployment + Service
+# ══════════════════════════════════════════════════════════
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  namespace: juribook
+  labels:
+    app: api-gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api-gateway
+  template:
+    metadata:
+      labels:
+        app: api-gateway
+    spec:
+      initContainers:
+        - name: wait-for-auth-service
+          image: busybox:1.37
+          command: ["sh", "-c", "until wget -q -O- http://auth-service:8081/actuator/health | grep -q UP; do echo waiting for auth-service; sleep 3; done"]
+        - name: wait-for-lawyer-service
+          image: busybox:1.37
+          command: ["sh", "-c", "until wget -q -O- http://lawyer-service:8082/actuator/health | grep -q UP; do echo waiting for lawyer-service; sleep 3; done"]
+        - name: wait-for-booking-service
+          image: busybox:1.37
+          command: ["sh", "-c", "until wget -q -O- http://booking-service:8083/actuator/health | grep -q UP; do echo waiting for booking-service; sleep 3; done"]
+        - name: wait-for-notification-service
+          image: busybox:1.37
+          command: ["sh", "-c", "until wget -q -O- http://notification-service:8084/actuator/health | grep -q UP; do echo waiting for notification-service; sleep 3; done"]
+        - name: wait-for-audit-service
+          image: busybox:1.37
+          command: ["sh", "-c", "until wget -q -O- http://audit-service:8085/actuator/health | grep -q UP; do echo waiting for audit-service; sleep 3; done"]
+      containers:
+        - name: api-gateway
+          image: docker-api-gateway:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: SPRING_KAFKA_BOOTSTRAP_SERVERS
+              valueFrom:
+                configMapKeyRef:
+                  name: juribook-common-config
+                  key: SPRING_KAFKA_BOOTSTRAP_SERVERS
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: jwt-secret
+                  key: JWT_SECRET
+            - name: AUTH_SERVICE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: juribook-common-config
+                  key: AUTH_SERVICE_URL
+            - name: LAWYER_SERVICE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: juribook-common-config
+                  key: LAWYER_SERVICE_URL
+            - name: BOOKING_SERVICE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: juribook-common-config
+                  key: BOOKING_SERVICE_URL
+            - name: NOTIFICATION_SERVICE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: juribook-common-config
+                  key: NOTIFICATION_SERVICE_URL
+            - name: AUDIT_SERVICE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: juribook-common-config
+                  key: AUDIT_SERVICE_URL
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            periodSeconds: 10
+            failureThreshold: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 150m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+  namespace: juribook
+spec:
+  selector:
+    app: api-gateway
+  ports:
+    - port: 8080
+      targetPort: 8080
+  type: ClusterIP

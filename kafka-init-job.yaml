@@ -1,0 +1,84 @@
+# ═══════════════════════════════════════════════════════════
+#  kafka-init — Job K8s équivalent au conteneur one-shot du
+#  docker-compose. Provisionne les 8 topics puis se termine.
+#
+#  ⚠️ Je n'ai pas le contenu exact de ton kafka-init/create-topics.sh
+#  (il n'a pas été partagé dans cette conversation). Le script
+#  ci-dessous reconstruit les 8 topics à partir du cahier des
+#  charges (UC-K1 à UC-K6) avec des valeurs de partitions/rétention
+#  raisonnables par défaut. REMPLACE le contenu du ConfigMap par
+#  ton script réel avant d'appliquer ce manifeste, pour garder
+#  exactement la même config que ton environnement Docker Compose.
+#
+#  Un Job (et pas un CronJob) car il ne doit tourner qu'une fois
+#  au provisioning initial, pas de façon récurrente.
+# ═══════════════════════════════════════════════════════════
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kafka-init-script
+  namespace: juribook
+data:
+  create-topics.sh: |
+    #!/bin/sh
+    set -e
+
+    BOOTSTRAP="kafka:29092"
+
+    echo "Attente de Kafka..."
+    until kafka-topics --bootstrap-server "$BOOTSTRAP" --list; do
+      sleep 2
+    done
+
+    create_topic() {
+      name="$1"
+      partitions="$2"
+      retention_ms="$3"
+      echo "Création du topic $name (partitions=$partitions, retention=$retention_ms ms)"
+      kafka-topics --bootstrap-server "$BOOTSTRAP" \
+        --create --if-not-exists \
+        --topic "$name" \
+        --partitions "$partitions" \
+        --replication-factor 1 \
+        --config retention.ms="$retention_ms"
+    }
+
+    # Rétention standard 7 jours pour les topics événementiels
+    create_topic booking-events    3 604800000
+    create_topic slot-events       3 604800000
+    create_topic lawyer-events     3 604800000
+    create_topic review-events     3 604800000
+    create_topic search-events     3 604800000
+    create_topic document-events   3 604800000
+    create_topic abuse-events      3 604800000
+
+    # audit-events : rétention longue durée (conformité légale, cf. UC-K1)
+    # -1 = rétention illimitée (jamais purgé automatiquement)
+    create_topic audit-events      3 -1
+
+    echo "Tous les topics sont provisionnés."
+
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-init
+  namespace: juribook
+spec:
+  backoffLimit: 5
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: kafka-init
+          image: confluentinc/cp-kafka:7.6.1
+          command: ["sh", "/scripts/create-topics.sh"]
+          volumeMounts:
+            - name: script
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: kafka-init-script
+            defaultMode: 0755
